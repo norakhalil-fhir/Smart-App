@@ -95,7 +95,7 @@
     // LOINC codes for the "Key results" card
     var KEY_RESULTS = [
       { label: "Height",                 codes: ["8302-2"] },
-      { label: "Blood pressure",         codes: ["85354-9"] },
+      { label: "Blood pressure",         codes: ["85354-9", "55284-4"], parts: ["8480-6", "8462-4"] },
       { label: "HDL cholesterol",        codes: ["2085-9"] },
       { label: "LDL cholesterol",        codes: ["13457-7", "18262-6"] }
     ];
@@ -146,7 +146,7 @@
     function keyResultCodes() {
       var all = [];
       KEY_RESULTS.forEach(function (r) {
-        r.codes.forEach(function (c) { all.push("http://loinc.org|" + c); });
+        r.codes.concat(r.parts || []).forEach(function (c) { all.push("http://loinc.org|" + c); });
       });
       return all.join(",");
     }
@@ -265,6 +265,17 @@
       KEY_RESULTS.forEach(function (item) {
         var latest = latestWithCodes(observations, item.codes);
         var li = document.createElement("li");
+        // Blood pressure can also be saved as two separate results
+        if (!latest && item.parts) {
+          var sys = latestWithCodes(observations, [item.parts[0]]);
+          var dia = latestWithCodes(observations, [item.parts[1]]);
+          if (sys && dia && sys.valueQuantity && dia.valueQuantity) {
+            li.appendChild(textLine(item.label + ": " + Math.round(sys.valueQuantity.value) + "/" +
+              Math.round(dia.valueQuantity.value) + " " + (sys.valueQuantity.unit || "mmHg"), null, obsDate(sys)));
+            list.appendChild(li);
+            return;
+          }
+        }
         if (!latest) {
           li.className = "missing";
           li.textContent = item.label + ": not recorded";

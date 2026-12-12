@@ -12,6 +12,7 @@
     .tagline { margin-top: 0; color: #444; }
     .card { border: 1px solid #ccc; border-radius: 10px; padding: 0.8rem 1rem; margin-top: 1rem; }
     .card h2 { font-size: 1.1rem; margin: 0 0 0.4rem; }
+    .card h3 { font-size: 0.95rem; margin: 0.6rem 0 0.2rem; color: #333; }
     ul { margin: 0.2rem 0 0; padding-left: 1.2rem; }
     li { margin-bottom: 0.2rem; }
     .when { color: #555; font-size: 0.9rem; }
@@ -23,7 +24,14 @@
     .notice { background: #fff8e1; border: 1px solid #e6d48a; border-radius: 8px; padding: 0.6rem 0.8rem; font-size: 0.9rem; margin-top: 1rem; }
     button, textarea { font: inherit; }
     textarea { width: 100%; min-height: 6rem; }
-    #qr { display: none; margin-top: 0.75rem; }
+    #qr, #img-qr { display: none; margin-top: 0.75rem; }
+    .toolbar { margin-top: 1rem; }
+    /* NEW: printable summary - hide buttons and sharing when printing */
+    @media print {
+      .no-print, button, textarea { display: none !important; }
+      body { margin: 0; max-width: none; }
+      .card { break-inside: avoid; }
+    }
   </style>
 </head>
 <body>
@@ -40,15 +48,28 @@
     </section>
 
     <section id="record" hidden>
+      <!-- NEW: printable summary -->
+      <p class="toolbar no-print"><button id="print" type="button">Print my summary</button></p>
+
       <div class="card">
         <h2>Patient</h2>
         <p id="identity"></p>
       </div>
 
+      <!-- NEW: insurance, so the doctor knows the patient's plan -->
+      <div class="card">
+        <h2>Insurance</h2>
+        <ul id="insurance"></ul>
+        <p class="muted">Shown as recorded. MedCheck does not check what the plan covers.</p>
+      </div>
+
       <!-- NEW in MedCheck: safety information first -->
       <div class="card">
         <h2>Medications</h2>
+        <h3>Taking now</h3>
         <ul id="medications"></ul>
+        <h3>Stopped or completed</h3>
+        <ul id="medications-stopped"></ul>
       </div>
       <div class="card">
         <h2>Allergies</h2>
@@ -70,8 +91,15 @@
         <ul id="immunizations"></ul>
       </div>
 
+      <!-- NEW: imaging studies (X-ray, ultrasound, CT, MRI) -->
       <div class="card">
-        <h2>Share with my doctor (SMART Health Link)</h2>
+        <h2>Imaging</h2>
+        <ul id="imaging"></ul>
+        <p class="muted">This sandbox has the imaging study records (type, body part, date, number of images), not the image files.</p>
+      </div>
+
+      <div class="card no-print">
+        <h2>Share my health summary (SMART Health Link)</h2>
         <p class="muted">Encrypts your summary, hosts it on the public SHL demo server, and shows a QR code your doctor can scan.</p>
         <p><button id="share" type="button">Create health link</button></p>
         <p id="share-status" class="muted"></p>
@@ -79,10 +107,20 @@
         <p id="qr" aria-label="QR code for the SMART Health Link"></p>
       </div>
 
+      <!-- NEW: a separate QR code only for imaging -->
+      <div class="card no-print">
+        <h2>Share my imaging (separate QR code)</h2>
+        <p class="muted">Makes a second, separate link that shares only your imaging studies, for example to get a second opinion.</p>
+        <p><button id="share-imaging" type="button">Create imaging link</button></p>
+        <p id="img-status" class="muted"></p>
+        <textarea id="img-link" hidden readonly></textarea>
+        <p id="img-qr" aria-label="QR code for the imaging link"></p>
+      </div>
+
       <!-- NEW in MedCheck: honest limitations -->
       <p class="notice">Test data only: this app uses synthetic (made-up) patients from the SMART Health IT sandbox. It shows only what is in the record. If a section is empty, that does not mean the patient has none. MedCheck is not medical advice.</p>
 
-      <p><a href="./" id="sign-out">Sign out</a></p>
+      <p class="no-print"><a href="./" id="sign-out">Sign out</a></p>
     </section>
 
     <p id="error" class="error" hidden></p>
@@ -115,10 +153,26 @@
     });
 
     document.getElementById("share").addEventListener("click", function () {
-      createHealthLink(summary).catch(function (error) {
-        document.getElementById("share-status").textContent = error.message || String(error);
-      });
+      createHealthLink(ipsBundle(summary), "MedCheck – International Patient Summary", "share-status", "share-link", "qr")
+        .catch(function (error) {
+          document.getElementById("share-status").textContent = error.message || String(error);
+        });
     });
+
+    // NEW: separate imaging link
+    document.getElementById("share-imaging").addEventListener("click", function () {
+      if (!summary.imaging || !summary.imaging.length) {
+        document.getElementById("img-status").textContent = "There are no imaging records to share.";
+        return;
+      }
+      createHealthLink(imagingBundle(summary), "MedCheck – Imaging studies", "img-status", "img-link", "img-qr")
+        .catch(function (error) {
+          document.getElementById("img-status").textContent = error.message || String(error);
+        });
+    });
+
+    // NEW: printable summary
+    document.getElementById("print").addEventListener("click", function () { window.print(); });
 
     // Reads each part of the summary for the signed-in patient only.
     function loadSummary(client) {
@@ -129,7 +183,9 @@
         search(client, "AllergyIntolerance", id),
         search(client, "MedicationRequest", id),
         search(client, "Immunization", id),
-        search(client, "Observation", id, "&code=" + encodeURIComponent(keyResultCodes()))
+        search(client, "Observation", id, "&code=" + encodeURIComponent(keyResultCodes())),
+        search(client, "ImagingStudy", id),
+        loadInsurance(client, id)
       ]).then(function (rows) {
         summary = {
           patient: rows[0],
@@ -137,7 +193,9 @@
           allergies: rows[2],
           medications: rows[3],
           immunizations: rows[4],
-          results: rows[5]
+          results: rows[5],
+          imaging: rows[6],
+          insurance: rows[7]
         };
         return summary;
       });
@@ -153,9 +211,41 @@
 
     // Returns a list of resources, or null if the request failed.
     // null (could not load) is different from [] (nothing recorded).
-    function search(client, type, patientId, extra) {
+    // NEW: insurance. First the Coverage resource; if there is none,
+    // the plan names written on the patient's claims (ExplanationOfBenefit).
+    function loadInsurance(client, patientId) {
+      return search(client, "Coverage", patientId).then(function (coverages) {
+        if (coverages && coverages.length) {
+          return coverages.map(function (c) {
+            return {
+              name: (c.payor && c.payor[0] && c.payor[0].display) || codeText(c.type) || "Insurance plan",
+              status: c.status,
+              date: c.period && c.period.start,
+              source: "Coverage"
+            };
+          });
+        }
+        return search(client, "ExplanationOfBenefit", patientId, "", 1).then(function (claims) {
+          if (claims === null) return coverages === null ? null : [];
+          var plans = {};
+          claims.forEach(function (eob) {
+            var names = (eob.insurance || []).map(function (i) { return i.coverage && i.coverage.display; })
+              .concat([eob.insurer && eob.insurer.display]).filter(Boolean);
+            var when = (eob.billablePeriod && eob.billablePeriod.start) || eob.created || "";
+            names.forEach(function (n) {
+              if (!plans[n] || when > plans[n]) plans[n] = when;
+            });
+          });
+          return Object.keys(plans).map(function (n) {
+            return { name: n, date: plans[n], source: "claims" };
+          }).sort(function (a, b) { return (b.date || "").localeCompare(a.date || ""); });
+        });
+      });
+    }
+
+    function search(client, type, patientId, extra, pages) {
       var url = type + "?patient=" + encodeURIComponent(patientId) + "&_count=50" + (extra || "");
-      return client.request(url, { pageLimit: 0, flat: true })
+      return client.request(url, { pageLimit: pages || 0, flat: true })
         .then(function (resources) {
           return (resources || []).filter(function (r) { return r && r.resourceType === type; });
         })
@@ -173,13 +263,24 @@
         formatAge(patient.birthDate)
       ].join(" · ");
 
-      fillList("medications", sortActiveFirst(data.medications), medicationLine,
-        "No medication records found. This does not mean the patient takes no medicines.");
+      // NEW: current medicines and stopped medicines in two lists
+      var meds = sortActiveFirst(data.medications);
+      fillList("medications", meds && meds.filter(function (m) { return m.status === "active"; }), medicationLine,
+        "No active medication records found. This does not mean the patient takes no medicines.");
+      fillList("medications-stopped", meds && meds.filter(function (m) { return m.status !== "active"; }), medicationLine,
+        "No stopped medication records found.");
       fillList("allergies", data.allergies, allergyLine,
         "No allergy records found. This does not mean the patient has no allergies.");
       showKeyResults(data.results);
       fillList("problems", data.problems, function (item) { return textLine(codeText(item.code), item.clinicalStatus); },
         "No problem records found.");
+      fillList("insurance", data.insurance, function (plan) {
+        var line = textLine(plan.name, plan.status, plan.date);
+        if (plan.source === "claims") line.appendChild(document.createTextNode(" (date of latest claim)"));
+        return line;
+      }, "No insurance records found. This does not mean the patient has no insurance.");
+      fillList("imaging", sortNewest(data.imaging, "started"), imagingLine,
+        "No imaging records found.");
       fillList("immunizations", data.immunizations, function (item) {
         return textLine(codeText(item.vaccineCode), null, item.occurrenceDateTime);
       }, "No immunization records found.");
@@ -323,11 +424,10 @@
     // SMART Health Link: encrypt the IPS, host it on the public SHL demo API,
     // then put that short manifest URL in the link. Spec:
     // https://hl7.org/fhir/uv/smart-health-cards-and-links/links-specification.html
-    async function createHealthLink(data) {
-      var status = document.getElementById("share-status");
-      status.textContent = "Encrypting the summary…";
+    async function createHealthLink(bundle, label, statusId, linkId, qrId) {
+      var status = document.getElementById(statusId);
+      status.textContent = "Encrypting…";
       var jose = await import("https://cdn.jsdelivr.net/npm/jose@4.15.5/+esm");
-      var bundle = ipsBundle(data);
       var keyBytes = crypto.getRandomValues(new Uint8Array(32));
       var key = base64url(keyBytes);
       var token = await new jose.CompactEncrypt(new TextEncoder().encode(JSON.stringify(bundle)))
@@ -355,20 +455,20 @@
       var payload = {
         url: "https://api.vaxx.link/api/shl/" + shl.id,
         key: key,
-        label: "MedCheck – International Patient Summary"
+        label: label
       };
       var shlink = "shlink:/" + base64url(JSON.stringify(payload));
       var viewer = "https://viewer.tcpdev.org/shlink.html#" + shlink;
 
-      var box = document.getElementById("share-link");
+      var box = document.getElementById(linkId);
       box.hidden = false;
       box.value = viewer;
-      drawQr(viewer);
+      drawQr(viewer, qrId);
       status.textContent = "Scan this code, or copy the link.";
     }
 
-    function drawQr(text) {
-      var holder = document.getElementById("qr");
+    function drawQr(text, qrId) {
+      var holder = document.getElementById(qrId);
       holder.style.display = "block";
       holder.textContent = "";
       new QRCode(holder, {
@@ -402,7 +502,8 @@
           section("Allergies and intolerances", "48765-2", allergies),
           section("Medications", "10160-0", medications),
           section("Immunizations", "11369-6", immunizations),
-          section("Results", "30954-2", results)
+          section("Results", "30954-2", results),
+          insuranceSection(data.insurance)
         ]
       };
       entries.unshift(entry(composition));
@@ -413,6 +514,18 @@
         timestamp: new Date().toISOString(),
         entry: entries
       };
+    }
+
+    // NEW: insurance as a readable section of the shared summary
+    function insuranceSection(plans) {
+      var s = { title: "Insurance", code: loinc("48768-6", "Payment sources Document") };
+      if (plans && plans.length) {
+        s.text = { status: "generated", div: '<div xmlns="http://www.w3.org/1999/xhtml"><ul>' +
+          plans.map(function (p) { return "<li>" + escapeHtml(p.name) + "</li>"; }).join("") + "</ul></div>" };
+      } else {
+        s.emptyReason = { text: "No information available" };
+      }
+      return s;
     }
 
     function entry(resource) {
@@ -432,6 +545,82 @@
 
     function loinc(code, display) {
       return { coding: [{ system: "http://loinc.org", code: code, display: display }] };
+    }
+
+    // NEW: imaging helpers
+    var MODALITY = { DX: "X-ray", CR: "X-ray", US: "Ultrasound", CT: "CT scan", MR: "MRI",
+                     MG: "Mammogram", NM: "Nuclear medicine", PT: "PET scan", XA: "Angiography" };
+
+    function imagingType(study) {
+      var codes = (study.modality || []).map(function (m) { return m.code; });
+      (study.series || []).forEach(function (s) { if (s.modality) codes.push(s.modality.code); });
+      var names = codes.filter(Boolean).map(function (c) { return MODALITY[c] || c; });
+      return names.filter(function (n, i) { return names.indexOf(n) === i; }).join(", ") || "Imaging study";
+    }
+
+    function imagingPart(study) {
+      var parts = (study.series || []).map(function (s) {
+        return s.bodySite && (s.bodySite.display || s.bodySite.code);
+      }).filter(Boolean);
+      var text = study.description || codeText((study.procedureCode || [])[0]) || parts[0] || "";
+      return text;
+    }
+
+    function imagingCount(study) {
+      if (study.numberOfInstances) return study.numberOfInstances;
+      return (study.series || []).reduce(function (n, s) {
+        return n + (s.numberOfInstances || (s.instance || []).length || 0);
+      }, 0);
+    }
+
+    function imagingLine(study) {
+      var part = imagingPart(study);
+      var count = imagingCount(study);
+      var line = textLine(imagingType(study) + (part ? " – " + part : ""), null, study.started);
+      if (count) line.appendChild(document.createTextNode(" · " + count + (count === 1 ? " image" : " images")));
+      return line;
+    }
+
+    function sortNewest(items, field) {
+      if (!items) return items;
+      return items.slice().sort(function (a, b) { return (b[field] || "").localeCompare(a[field] || ""); });
+    }
+
+    // NEW: the separate imaging document (Patient + ImagingStudy resources)
+    function imagingBundle(data) {
+      var patient = data.patient;
+      var studies = data.imaging.map(entry);
+      var rows = data.imaging.map(function (st) {
+        return "<li>" + escapeHtml(imagingType(st) + (imagingPart(st) ? " – " + imagingPart(st) : "") +
+          (st.started ? " · " + formatDate(st.started) : "")) + "</li>";
+      }).join("");
+      var composition = {
+        resourceType: "Composition",
+        status: "final",
+        type: loinc("18748-4", "Diagnostic imaging study"),
+        subject: { reference: "urn:uuid:" + patient.id },
+        date: new Date().toISOString(),
+        title: "Imaging studies",
+        author: [{ display: "MedCheck" }],
+        section: [{
+          title: "Imaging studies",
+          code: loinc("18748-4", "Diagnostic imaging study"),
+          text: { status: "generated", div: '<div xmlns="http://www.w3.org/1999/xhtml"><ul>' + rows + "</ul></div>" },
+          entry: studies.map(function (e) { return { reference: e.fullUrl }; })
+        }]
+      };
+      return {
+        resourceType: "Bundle",
+        type: "document",
+        timestamp: new Date().toISOString(),
+        entry: [entry(composition), entry(patient)].concat(studies)
+      };
+    }
+
+    function escapeHtml(text) {
+      return String(text).replace(/[&<>"]/g, function (c) {
+        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+      });
     }
 
     function codeText(codeable) {

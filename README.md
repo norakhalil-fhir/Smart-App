@@ -15,14 +15,14 @@ A patient-facing SMART on FHIR app built for the HL7 **Break the Code** program 
 4. **Public settings (already in the code, nothing to type):**
    - Client ID: `my_web_app` (public client, no client secret)
    - Redirect URI: `index.html` (becomes https://norakhalil-fhir.github.io/Smart-App/index.html)
-   - Scopes: `launch/patient openid fhirUser patient/Patient.read patient/AllergyIntolerance.read patient/Condition.read patient/MedicationRequest.read patient/Immunization.read patient/Observation.read`
+   - Scopes: `launch/patient openid fhirUser patient/Patient.read patient/AllergyIntolerance.read patient/Condition.read patient/MedicationRequest.read patient/Immunization.read patient/Observation.read patient/ImagingStudy.read patient/Coverage.read patient/ExplanationOfBenefit.read`
 5. **Steps:**
    1. Open the launch URL above.
    2. The sandbox shows a patient login. Pick any patient (for example **Abdul Koepp**) and continue.
    3. If asked, approve the requested access.
    4. The browser returns to `index.html`.
-6. **A successful launch shows:** the title **MedCheck**, the patient's name, gender, birth date and age, then cards for **Medications**, **Allergies**, **Key results**, **Problems** and **Immunizations**, and a **Create health link** button.
-7. **Optional:** click **Create health link**. A QR code and a link appear. Open the link (or scan the QR) to see the summary in the SMART Health Link viewer.
+6. **A successful launch shows:** the title **MedCheck**, a **Print my summary** button, the patient's name, gender, birth date and age, then cards for **Insurance**, **Medications** (taking now / stopped), **Allergies**, **Key results**, **Problems**, **Immunizations** and **Imaging**, and two buttons: **Create health link** and **Create imaging link**.
+7. **Optional:** click **Create health link** (or **Create imaging link**). A QR code and a link appear. Open the link (or scan the QR) to see it in the SMART Health Link viewer. Click **Print my summary** to print the summary or save it as a PDF.
 
 You can also open https://norakhalil-fhir.github.io/Smart-App/ and click **Sign in**.
 
@@ -36,7 +36,11 @@ You can also open https://norakhalil-fhir.github.io/Smart-App/ and click **Sign 
 - **What I added beyond the starter app:**
   - New name and purpose: **MedCheck**.
   - **Safety information first:** Medications and Allergies are shown at the top.
-  - **Medication status:** each medicine shows `active` or `stopped` and its date; active medicines are listed first.
+  - **Medications split in two lists:** "Taking now" and "Stopped or completed", each with its date.
+  - **Insurance card:** the patient's plan from the Coverage resource, or the plan names on their claims (ExplanationOfBenefit), so the doctor sees the insurance.
+  - **Imaging card:** X-ray, ultrasound, CT and MRI studies with type, body part, date and number of images.
+  - **A separate imaging QR code:** shares only the imaging studies, for example for a second opinion.
+  - **Print my summary:** a printable page (buttons and QR codes are hidden when printing).
   - **Allergy details:** status and criticality when recorded.
   - **Key results card:** latest Height, Blood pressure, HDL and LDL, each with the date it was measured (LOINC codes, see below).
   - **Honest missing-data messages:** an empty section says, for example, "No allergy records found. This does not mean the patient has no allergies." A section that fails to load says "Could not load this section from the server."
@@ -56,6 +60,9 @@ You can also open https://norakhalil-fhir.github.io/Smart-App/ and click **Sign 
 | Observation | `Observation?patient={id}&code=...` | Key results card |
 | Condition | `Condition?patient={id}` | Problems card |
 | Immunization | `Immunization?patient={id}` | Immunizations card |
+| ImagingStudy | `ImagingStudy?patient={id}` | Imaging card and the imaging QR code |
+| Coverage | `Coverage?patient={id}` | Insurance card |
+| ExplanationOfBenefit | `ExplanationOfBenefit?patient={id}` (first page only) | Insurance card, when there is no Coverage |
 
 - **LOINC codes used for Key results:** Height `8302-2`; Blood pressure panel `85354-9` (systolic `8480-6`, diastolic `8462-4`); HDL `2085-9`; LDL `13457-7` (calculated) and `18262-6` (measured).
 - **How the resources relate:** every resource points back to the same Patient (`subject` / `patient`). The app keeps the newest Observation for each code.
@@ -70,7 +77,7 @@ You can also open https://norakhalil-fhir.github.io/Smart-App/ and click **Sign 
 - **Scopes:**
   - `launch/patient`: pick a patient during sign-in and give the app that patient's id.
   - `openid fhirUser`: identify the signed-in user.
-  - `patient/Patient.read`, `patient/MedicationRequest.read`, `patient/AllergyIntolerance.read`, `patient/Observation.read`, `patient/Condition.read`, `patient/Immunization.read`: read only these resource types, only for this patient.
+  - `patient/Patient.read`, `patient/MedicationRequest.read`, `patient/AllergyIntolerance.read`, `patient/Observation.read`, `patient/Condition.read`, `patient/Immunization.read`, `patient/ImagingStudy.read`, `patient/Coverage.read`, `patient/ExplanationOfBenefit.read`: read only these resource types, only for this patient.
   - The server may grant fewer scopes than requested. If a read is not allowed, that section shows "Could not load".
 - **Redirect URI:** `index.html` → `https://norakhalil-fhir.github.io/Smart-App/index.html`. After sign-in the browser comes back here. It must match the registered value so the authorization code is sent only to the real app.
 - **Starting authorization:** `FHIR.oauth2.authorize()` in `launch.html` sends the browser to the sandbox's authorization server with the client ID, scopes and redirect URI.
@@ -86,6 +93,9 @@ You can also open https://norakhalil-fhir.github.io/Smart-App/ and click **Sign 
   - Empty list → "No allergy records found. This does not mean the patient has no allergies." (never "no known allergies").
   - Failed request → "Could not load this section from the server."
   - Missing key result → "Height: not recorded".
+  - No insurance → "No insurance records found. This does not mean the patient has no insurance."
+  - Insurance names taken from claims are labelled with the date of the latest claim, and the card says MedCheck does not check what the plan covers.
+  - The Imaging card says the sandbox has the study records, not the image files.
 - **Limitations shown to the user:** a notice says the data is synthetic and the app only shows what is in the record.
 
 ## Requirement 5: Responsible development
@@ -95,6 +105,8 @@ You can also open https://norakhalil-fhir.github.io/Smart-App/ and click **Sign 
 - **Limitations:**
   - Reads up to 50 items per resource type per page; very large records may load slowly.
   - Key results cover only height, blood pressure, HDL and LDL.
+  - Imaging shows study records only; the sandbox has no image files, so no pictures are shown or shared.
+  - Insurance shows the plan name only; MedCheck does not check eligibility or what the plan covers.
   - Shows codes and text as recorded; it does not check doses or drug interactions.
   - Works only with the SMART sandbox; not tested with a real EHR.
   - The health link uses a public demo server (`api.vaxx.link`), which is for testing only.
@@ -110,8 +122,12 @@ You can also open https://norakhalil-fhir.github.io/Smart-App/ and click **Sign 
   5. **Share** a SMART Health Link (`shlink:/...`) as a QR code. The link holds the server address and the key; the server never sees the key.
 - **What the recipient sees:** scanning the QR (or opening the link) opens `viewer.tcpdev.org`, which decrypts and shows the summary.
 - **How it reduces repeated data entry:** the patient shows one QR code instead of writing their medicines and allergies again on a paper form.
-- **Works now:** creating the link and QR, and viewing it in the viewer.
-- **Planned improvements:** link expiry and passcode, choosing which sections to share, and a printable summary.
+- **Works now:** creating the summary link and QR, the separate imaging link and QR, and viewing both in the viewer.
+- **Second link for imaging:** **Create imaging link** makes a separate SMART Health Link that holds only the Patient and the ImagingStudy records, so a patient can share past imaging with another clinic or for a second opinion.
+- **Planned improvements:**
+  - Link expiry and a passcode, and choosing which sections to share.
+  - Real images: connect to an imaging server (DICOMweb) so the doctor who opens the imaging link can view the actual X-ray or ultrasound images.
+  - Insurance check: when the doctor and patient choose a test or procedure, ask the insurer whether it is covered or needs prior authorization, using the HL7 Da Vinci standards (Coverage Requirements Discovery and Prior Authorization Support). This needs a real payer system and is not part of the sandbox.
 
 ---
 

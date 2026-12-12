@@ -12,6 +12,8 @@
     .tagline { margin-top: 0; color: #444; }
     .card { border: 1px solid #ccc; border-radius: 10px; padding: 0.8rem 1rem; margin-top: 1rem; }
     .card h2 { font-size: 1.1rem; margin: 0 0 0.4rem; }
+    details { margin-top: 0.6rem; }
+    summary { cursor: pointer; color: #333; }
     .card h3 { font-size: 0.95rem; margin: 0.6rem 0 0.2rem; color: #333; }
     ul { margin: 0.2rem 0 0; padding-left: 1.2rem; }
     li { margin-bottom: 0.2rem; }
@@ -68,8 +70,10 @@
         <h2>Medications</h2>
         <h3>Taking now</h3>
         <ul id="medications"></ul>
-        <h3>Stopped or completed</h3>
-        <ul id="medications-stopped"></ul>
+        <details>
+          <summary>Stopped or completed medicines (<span id="stopped-count">0</span>)</summary>
+          <ul id="medications-stopped"></ul>
+        </details>
       </div>
       <div class="card">
         <h2>Allergies</h2>
@@ -83,8 +87,18 @@
       </div>
 
       <div class="card">
-        <h2>Problems</h2>
+        <h2>Health problems</h2>
+        <h3>Active</h3>
         <ul id="problems"></ul>
+        <details>
+          <summary>Past problems (<span id="past-count">0</span>)</summary>
+          <ul id="problems-past"></ul>
+        </details>
+        <details>
+          <summary>Social history and other notes (<span id="social-count">0</span>)</summary>
+          <p class="muted">The record also lists life situations, like work, housing or stress. They are kept here, apart from medical problems.</p>
+          <ul id="social"></ul>
+        </details>
       </div>
       <div class="card">
         <h2>Immunizations</h2>
@@ -181,7 +195,7 @@
         client.patient.read(),
         search(client, "Condition", id),
         search(client, "AllergyIntolerance", id),
-        search(client, "MedicationRequest", id),
+        loadMedications(client, id),
         search(client, "Immunization", id),
         search(client, "Observation", id, "&code=" + encodeURIComponent(keyResultCodes())),
         search(client, "ImagingStudy", id),
@@ -264,16 +278,39 @@
       ].join(" · ");
 
       // NEW: current medicines and stopped medicines in two lists
-      var meds = sortActiveFirst(data.medications);
-      fillList("medications", meds && meds.filter(function (m) { return m.status === "active"; }), medicationLine,
+      // Each medicine is shown once (the newest order), not once per refill.
+      var meds = data.medications;
+      var active = meds && groupByName(meds.filter(function (m) { return m.status === "active"; }), medicationName, function (m) { return m.authoredOn; });
+      var activeNames = (active || []).map(function (g) { return g.name; });
+      var stopped = meds && groupByName(meds.filter(function (m) { return m.status !== "active"; }), medicationName, function (m) { return m.authoredOn; })
+        .filter(function (g) { return activeNames.indexOf(g.name) === -1; });
+      fillList("medications", active, function (g) { return groupLine(g, g.item.status, "orders"); },
         "No active medication records found. This does not mean the patient takes no medicines.");
-      fillList("medications-stopped", meds && meds.filter(function (m) { return m.status !== "active"; }), medicationLine,
+      fillList("medications-stopped", stopped, function (g) { return groupLine(g, g.item.status, "orders"); },
         "No stopped medication records found.");
+      setCount("stopped-count", stopped);
       fillList("allergies", data.allergies, allergyLine,
         "No allergy records found. This does not mean the patient has no allergies.");
       showKeyResults(data.results);
-      fillList("problems", data.problems, function (item) { return textLine(codeText(item.code), item.clinicalStatus); },
-        "No problem records found.");
+      // Medical problems apart from social history; each name shown once.
+      var conditions = data.problems;
+      var medical = conditions && conditions.filter(function (c) { return !isSocial(c); });
+      var social = conditions && conditions.filter(isSocial);
+      var conditionName = function (c) { return codeText(c.code); };
+      var conditionDate = function (c) { return c.onsetDateTime || c.recordedDate; };
+      var activeProblems = medical && groupByName(medical.filter(isActiveCondition), conditionName, conditionDate);
+      var activeProblemNames = (activeProblems || []).map(function (g) { return g.name; });
+      var pastProblems = medical && groupByName(medical.filter(function (c) { return !isActiveCondition(c); }), conditionName, conditionDate)
+        .filter(function (g) { return activeProblemNames.indexOf(g.name) === -1; });
+      var socialItems = social && groupByName(social.filter(isActiveCondition), conditionName, conditionDate);
+      fillList("problems", activeProblems, function (g) { return groupLine(g, null, "times recorded"); },
+        "No active problem records found.");
+      fillList("problems-past", pastProblems, function (g) { return groupLine(g, null, "times recorded"); },
+        "No past problem records found.");
+      fillList("social", socialItems, function (g) { return groupLine(g, null, "times recorded"); },
+        "No current social history records found.");
+      setCount("past-count", pastProblems);
+      setCount("social-count", socialItems);
       fillList("insurance", data.insurance, function (plan) {
         var line = textLine(plan.name, plan.status, plan.date);
         if (plan.source === "claims") line.appendChild(document.createTextNode(" (date of latest claim)"));
@@ -281,9 +318,11 @@
       }, "No insurance records found. This does not mean the patient has no insurance.");
       fillList("imaging", sortNewest(data.imaging, "started"), imagingLine,
         "No imaging records found.");
-      fillList("immunizations", data.immunizations, function (item) {
-        return textLine(codeText(item.vaccineCode), null, item.occurrenceDateTime);
-      }, "No immunization records found.");
+      // Each vaccine once, with the latest date and the number of doses.
+      var vaccines = data.immunizations && groupByName(data.immunizations,
+        function (i) { return codeText(i.vaccineCode); }, function (i) { return i.occurrenceDateTime; });
+      fillList("immunizations", vaccines, function (g) { return groupLine(g, null, "doses", "latest "); },
+        "No immunization records found.");
     }
 
     // Shows each item, or an honest message when the list is empty or could not load.
@@ -482,7 +521,8 @@
     function ipsBundle(data) {
       var patient = data.patient;
       var entries = [entry(patient)];
-      var problems = (data.problems || []).map(entry);
+      // Social history is not shared as a medical problem.
+      var problems = (data.problems || []).filter(function (c) { return !isSocial(c); }).map(entry);
       var allergies = (data.allergies || []).map(entry);
       var medications = (data.medications || []).map(entry);
       var immunizations = (data.immunizations || []).map(entry);
@@ -597,7 +637,8 @@
       var composition = {
         resourceType: "Composition",
         status: "final",
-        type: loinc("18748-4", "Diagnostic imaging study"),
+        // The viewer opens patient summary documents (60591-5).
+        type: loinc("60591-5", "Patient summary Document"),
         subject: { reference: "urn:uuid:" + patient.id },
         date: new Date().toISOString(),
         title: "Imaging studies",
@@ -630,11 +671,80 @@
       return (coding && (coding.display || coding.code)) || "";
     }
 
-    function medicationName(resource) {
-      return codeText(resource.medicationCodeableConcept)
-        || (resource.medicationReference && resource.medicationReference.display)
-        || "Medication";
+    // NEW: medicine names. Some orders point to a separate Medication resource,
+    // so the app asks for those too (_include) and looks the name up.
+    var medicationNames = {};
+
+    function loadMedications(client, patientId) {
+      var url = "MedicationRequest?patient=" + encodeURIComponent(patientId) +
+        "&_count=50&_include=MedicationRequest:medication";
+      return client.request(url, { pageLimit: 0, flat: true })
+        .then(function (resources) {
+          (resources || []).forEach(function (r) {
+            if (r && r.resourceType === "Medication") medicationNames["Medication/" + r.id] = codeText(r.code);
+          });
+          return (resources || []).filter(function (r) { return r && r.resourceType === "MedicationRequest"; });
+        })
+        .catch(function () { return search(client, "MedicationRequest", patientId); });
     }
+
+    function medicationName(resource) {
+      var ref = resource.medicationReference;
+      return codeText(resource.medicationCodeableConcept)
+        || (ref && (ref.display || medicationNames[ref.reference]))
+        || "Medication (name not recorded)";
+    }
+
+    // NEW: social history (work, housing, stress...) is kept apart from medical problems.
+    var SOCIAL_WORDS = /employ|labor force|education|housing|criminal|social|stress|isolation|risk activity|medication review|refugee|partner|transport|income|homeless|military|lack of access|reports of violence/i;
+
+    function isSocial(condition) {
+      return SOCIAL_WORDS.test(codeText(condition.code));
+    }
+
+    function isActiveCondition(condition) {
+      var status = codeText(condition.clinicalStatus).toLowerCase();
+      return status === "active" || status === "recurrence" || status === "relapse";
+    }
+
+    // NEW: one line per name, keeping the newest record and counting the rest.
+    function groupByName(items, nameOf, dateOf) {
+      var groups = {};
+      items.forEach(function (item) {
+        var name = nameOf(item) || "Unnamed";
+        var date = dateOf(item) || "";
+        var g = groups[name];
+        if (!g) { groups[name] = { name: name, date: date, item: item, count: 1 }; return; }
+        g.count += 1;
+        if (date > g.date) { g.date = date; g.item = item; }
+      });
+      return Object.keys(groups).map(function (k) { return groups[k]; })
+        .sort(function (a, b) { return (b.date || "").localeCompare(a.date || ""); });
+    }
+
+    function groupLine(group, status, countWord, datePrefix) {
+      var line = textLine(group.name, status, null);
+      if (group.date) {
+        var when = document.createElement("span");
+        when.className = "when";
+        when.textContent = " · " + (datePrefix || "") + formatDate(group.date);
+        line.appendChild(when);
+      }
+      if (group.count > 1) line.appendChild(document.createTextNode(" · " + group.count + " " + countWord));
+      return line;
+    }
+
+    function setCount(id, items) {
+      document.getElementById(id).textContent = items ? items.length : 0;
+    }
+
+    // Open the folded lists when printing, so the paper shows everything.
+    window.addEventListener("beforeprint", function () {
+      document.querySelectorAll("details").forEach(function (d) { d.dataset.wasOpen = d.open; d.open = true; });
+    });
+    window.addEventListener("afterprint", function () {
+      document.querySelectorAll("details").forEach(function (d) { d.open = d.dataset.wasOpen === "true"; });
+    });
 
     function formatName(patient) {
       var names = Array.isArray(patient.name) ? patient.name : [];

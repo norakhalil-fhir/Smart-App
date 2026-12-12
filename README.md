@@ -41,6 +41,8 @@ You can also open https://norakhalil-fhir.github.io/Smart-App/ and click **Sign 
   - **Imaging card:** X-ray, ultrasound, CT and MRI studies with type, body part, date and number of images.
   - **A separate imaging QR code:** shares only the imaging studies, for example for a second opinion.
   - **Print my summary:** a printable page (buttons and QR codes are hidden when printing).
+  - **Cleaner lists:** each medicine, problem and vaccine is shown once (the newest record), with a count, instead of once per refill or visit. Medicine names stored in a separate Medication resource are looked up (`_include=MedicationRequest:medication`).
+  - **Medical problems apart from social history:** active problems first; past problems and social history (work, housing, stress and similar notes) are folded below. Social history is not shared in the health link.
   - **Allergy details:** status and criticality when recorded.
   - **Key results card:** latest Height, Blood pressure, HDL and LDL, each with the date it was measured (LOINC codes, see below).
   - **Honest missing-data messages:** an empty section says, for example, "No allergy records found. This does not mean the patient has no allergies." A section that fails to load says "Could not load this section from the server."
@@ -87,6 +89,8 @@ You can also open https://norakhalil-fhir.github.io/Smart-App/ and click **Sign 
 ## Requirement 4: Accurate and understandable information
 
 - Medications and allergies come first because they matter most for safety.
+- Repeated records are grouped: one line per medicine, problem or vaccine, with the newest date and a count.
+- Social-history notes in the sandbox (for example employment or housing) are kept apart from medical problems, because they are not diseases.
 - Each result shows the **date it was measured**, so old values are not mistaken for current ones.
 - Medicines show their **status** (active/stopped).
 - **Missing data:**

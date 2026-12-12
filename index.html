@@ -65,7 +65,11 @@
         <p class="muted">Shown as recorded. MedCheck does not check what the plan covers.</p>
       </div>
 
-      <!-- NEW in MedCheck: safety information first -->
+      <!-- NEW in MedCheck: safety information first - allergies, then medicines -->
+      <div class="card">
+        <h2>Allergies</h2>
+        <ul id="allergies"></ul>
+      </div>
       <div class="card">
         <h2>Medications</h2>
         <h3>Taking now</h3>
@@ -74,16 +78,6 @@
           <summary>Stopped or completed medicines (<span id="stopped-count">0</span>)</summary>
           <ul id="medications-stopped"></ul>
         </details>
-      </div>
-      <div class="card">
-        <h2>Allergies</h2>
-        <ul id="allergies"></ul>
-      </div>
-
-      <!-- NEW in MedCheck: key results with the date each was measured -->
-      <div class="card">
-        <h2>Key results</h2>
-        <ul id="key-results"></ul>
       </div>
 
       <div class="card">
@@ -99,6 +93,12 @@
           <p class="muted">The record also lists life situations, like work, housing or stress. They are kept here, apart from medical problems.</p>
           <ul id="social"></ul>
         </details>
+      </div>
+
+      <!-- NEW in MedCheck: key results with the date each was measured -->
+      <div class="card">
+        <h2>Key results</h2>
+        <ul id="key-results"></ul>
       </div>
       <div class="card">
         <h2>Immunizations</h2>

@@ -35,7 +35,7 @@ You can also open https://norakhalil-fhir.github.io/Smart-App/ and click **Sign 
 - **What the user can do:** sign in, see their medicines, allergies and key results in one place, and create a QR code to share their summary with a doctor.
 - **What I added beyond the starter app:**
   - New name and purpose: **MedCheck**.
-  - **Safety information first:** Medications and Allergies are shown at the top.
+  - **Safety information first:** Allergies and Medications are shown at the top, right after the patient and insurance.
   - **Medications split in two lists:** "Taking now" and "Stopped or completed", each with its date.
   - **Insurance card:** the patient's plan from the Coverage resource, or the plan names on their claims (ExplanationOfBenefit), so the doctor sees the insurance.
   - **Imaging card:** X-ray, ultrasound, CT and MRI studies with type, body part, date and number of images.

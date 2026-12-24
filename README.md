@@ -21,7 +21,7 @@ A patient-facing SMART on FHIR app built for the HL7 **Break the Code** program 
    2. The sandbox shows a patient login. Pick any patient (for example **Abdul Koepp**) and continue.
    3. If asked, approve the requested access.
    4. The browser returns to `index.html`.
-6. **A successful launch shows:** the title **MedCheck**, a **Print my summary** button, the patient's name, gender, birth date and age, then cards for **Insurance**, **Medications** (taking now / stopped), **Allergies**, **Key results**, **Problems**, **Immunizations** and **Imaging**, and two buttons: **Create health link** and **Create imaging link**.
+6. **A successful launch shows:** the title **MedCheck**, a **Print my summary** button, the patient's name, gender, birth date and age, then cards in this order: **Insurance**, **Allergies**, **Medications** (taking now / stopped), **Health problems**, **Key results**, **Immunizations** and **Imaging**, and two buttons: **Create health link** and **Create imaging link**.
 7. **Optional:** click **Create health link** (or **Create imaging link**). A QR code and a link appear. Open the link (or scan the QR) to see it in the SMART Health Link viewer. Click **Print my summary** to print the summary or save it as a PDF.
 
 You can also open https://norakhalil-fhir.github.io/Smart-App/ and click **Sign in**.
@@ -57,7 +57,7 @@ You can also open https://norakhalil-fhir.github.io/Smart-App/ and click **Sign 
 | Resource | Request | Used for |
 |---|---|---|
 | Patient | `client.patient.read()` | Name, gender, birth date, age |
-| MedicationRequest | `MedicationRequest?patient={id}` | Medications card (name, status, date) |
+| MedicationRequest | `MedicationRequest?patient={id}&_include=MedicationRequest:medication` | Medications card (name, status, date) |
 | AllergyIntolerance | `AllergyIntolerance?patient={id}` | Allergies card |
 | Observation | `Observation?patient={id}&code=...` | Key results card |
 | Condition | `Condition?patient={id}` | Problems card |
@@ -84,6 +84,7 @@ You can also open https://norakhalil-fhir.github.io/Smart-App/ and click **Sign 
 - **Redirect URI:** `index.html` → `https://norakhalil-fhir.github.io/Smart-App/index.html`. After sign-in the browser comes back here. It must match the registered value so the authorization code is sent only to the real app.
 - **Starting authorization:** `FHIR.oauth2.authorize()` in `launch.html` sends the browser to the sandbox's authorization server with the client ID, scopes and redirect URI.
 - **Completing authorization:** `FHIR.oauth2.ready()` in `index.html` reads the authorization `code` from the URL, exchanges it for an **access token**, and returns a `client` with the patient id. Every later `client.request(...)` sends the token automatically.
+- **PKCE:** the `fhirclient` library adds PKCE automatically when the server supports it (the SMART sandbox does). It makes a secret code verifier in the browser, sends only its hash with `authorize()`, and sends the verifier with the token request in `ready()`, so a stolen authorization code cannot be used by someone else.
 - **Flow:** launch.html → `authorize()` → sandbox login and patient picker → redirect back with `code` → `ready()` exchanges code for access token → FHIR requests with the token.
 
 ## Requirement 4: Accurate and understandable information
@@ -105,7 +106,7 @@ You can also open https://norakhalil-fhir.github.io/Smart-App/ and click **Sign 
 ## Requirement 5: Responsible development
 
 - **Synthetic data:** only synthetic patients from the SMART Health IT sandbox. No real patient data.
-- **Secret protection:** no passwords, client secrets or access tokens are in this repository. The client ID is public. The access token is kept only in the browser session (`sessionStorage`) and is cleared by **Sign out**. The video does not show any token.
+- **Secret protection:** no passwords, client secrets or access tokens are in this repository. The client ID is public. The access token is kept only in the browser session (`sessionStorage`) and is cleared by **Sign out**. The token is never put into the health links, the QR codes or the printed summary, and the video does not show any token.
 - **Limitations:**
   - Reads up to 50 items per resource type per page; very large records may load slowly.
   - Key results cover only height, blood pressure, HDL and LDL.
